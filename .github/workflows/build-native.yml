@@ -1,0 +1,37 @@
+name: Build Boveda Nativa 503 APK
+on:
+  push:
+    branches: [ main ]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compilar APK Nativo Puro
+        run: |
+          mkdir -p app/src/main/java/com/boveda503/nativa app/src/main/res/xml
+          cp src/com/boveda503/nativa/MainActivity.java app/src/main/java/com/boveda503/nativa/MainActivity.java
+          printf 'rootProject.name = "BovedaNativa"\ninclude ":app"\n' > settings.gradle
+          printf 'buildscript {\n  repositories { google(); mavenCentral() }\n  dependencies { classpath "com.android.tools.build:gradle:8.5.2" }\n}\nallprojects { repositories { google(); mavenCentral() } }\n' > build.gradle
+          printf 'android.useAndroidX=true\n' > gradle.properties
+          printf 'plugins { id "com.android.application" }\nandroid {\n  namespace "com.boveda503.nativa"\n  compileSdk 34\n  defaultConfig { applicationId "com.boveda503.nativa"; minSdk 24; targetSdk 34; versionCode 1; versionName "1.0" }\n  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }\n}\ndependencies { implementation "androidx.core:core:1.13.1" }\n' > app/build.gradle
+          python3 - <<'PY'
+          ns = "http:" + chr(47)*2 + "schemas" + chr(46) + "android" + chr(46) + "com" + chr(47) + "apk" + chr(47) + "res" + chr(47) + "android"
+          open("app/src/main/res/xml/paths.xml", "w").write(f'<paths xmlns:android="{ns}"><external-path name="ext" path="."/></paths>')
+          open("app/src/main/AndroidManifest.xml", "w").write(f'<manifest xmlns:android="{ns}"><uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/><uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/><uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/><uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/><application android:label="Boveda Nativa 503" android:requestLegacyExternalStorage="true"><provider android:name="androidx.core.content.FileProvider" android:authorities="com.boveda503.nativa.provider" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/paths"/></provider><activity android:name="com.boveda503.nativa.MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity></application></manifest>')
+          PY
+          gradle assembleRelease --no-daemon || gradle assembleDebug --no-daemon
+          mkdir -p /tmp/out_apk
+          RAW=$(find app/build/outputs/apk -name "*.apk" | head -n 1)
+          keytool -genkeypair -v -keystore /tmp/nat.jks -alias nat -keyalg RSA -keysize 2048 -validity 10000 -storepass nat503 -keypass nat503 -dname "CN=Wilfredo,O=BovedaNativa,L=Zaragoza,C=SV"
+          SIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          "$SIGNER" sign --ks /tmp/nat.jks --ks-pass pass:nat503 --key-pass pass:nat503 --out /tmp/out_apk/Boveda-Nativa-503.apk "$RAW"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Boveda-Nativa-503-APK
+          path: /tmp/out_apk/Boveda-Nativa-503.apk
